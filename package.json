@@ -1,0 +1,14 @@
+{
+  "name": "top-havuzu",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@discord/embedded-app-sdk": "latest",
+    "vite": "^5.4.0",
+    "ws": "^8.18.0"
+  }
+}
