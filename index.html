@@ -8,8 +8,10 @@
   body{margin:0;background:#1e1f22;font-family:sans-serif;color:#ddd;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh}
   .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;align-items:flex-start;padding:8px}
   canvas{background:#2b2d31;border:4px solid #5865f2;border-radius:16px;max-width:96vw}
-  #board{background:#2b2d31;border:4px solid #5865f2;border-radius:16px;padding:12px;width:260px;box-sizing:border-box}
-  #board h3{margin:0 0 8px;text-align:center}
+  #side{display:flex;flex-direction:column;gap:16px}
+  #board,#shop{background:#2b2d31;border:4px solid #5865f2;border-radius:16px;padding:12px;width:260px;box-sizing:border-box}
+  #shop{border-color:#faa61a}
+  h3{margin:0 0 8px;text-align:center}
   table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{padding:4px 6px;text-align:left}
   th{color:#999;font-weight:normal;border-bottom:1px solid #444}
@@ -19,399 +21,39 @@
   tr.dead td{opacity:.45}
   .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
   p.help{font-size:14px;text-align:center;margin:8px}
+  #coins{text-align:center;font-weight:bold;color:#fee75c;margin-bottom:8px}
+  #items button{display:block;width:100%;margin-bottom:6px;padding:8px;border:0;border-radius:8px;background:#404249;color:#fff;font-size:13px;text-align:left;cursor:pointer}
+  #items button:disabled{opacity:.4;cursor:not-allowed}
+  #items button:not(:disabled):hover{background:#5865f2}
+  #fx{font-size:13px;min-height:18px;color:#aaa;text-align:center}
   #intro{position:fixed;inset:0;background:#1e1f22;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:10}
   #intro input{font-size:18px;padding:10px 14px;border-radius:8px;border:2px solid #5865f2;background:#2b2d31;color:#fff;text-align:center;outline:none}
   #swatches{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:300px}
   .sw{width:36px;height:36px;border-radius:50%;border:3px solid transparent;cursor:pointer;box-sizing:border-box}
   .sw.sel{border-color:#fff}
   #go{font-size:18px;padding:10px 32px;border:0;border-radius:8px;background:#5865f2;color:#fff;cursor:pointer}
-  #side{display:flex;flex-direction:column;gap:16px}
-  #shop{background:#2b2d31;border:4px solid #faa61a;border-radius:16px;padding:12px;width:260px;box-sizing:border-box}
-  #shop h3{margin:0 0 6px;text-align:center}
-  #coins{text-align:center;font-weight:bold;color:#fee75c;margin-bottom:8px}
-  #items button{display:block;width:100%;margin-bottom:6px;padding:8px;border:0;border-radius:8px;background:#404249;color:#fff;font-size:13px;text-align:left;cursor:pointer}
-  #items button:disabled{opacity:.4;cursor:not-allowed}
-  #items button:not(:disabled):hover{background:#5865f2}
-  #fx{font-size:13px;min-height:18px;color:#aaa;text-align:center}
+  #status{color:#ed4245;min-height:20px}
 </style>
 </head>
 <body>
-
 <div id="intro">
   <h1>Top Havuzu</h1>
   <input id="nameInput" maxlength="12" placeholder="İsmin" autofocus>
   <div>Rengini seç</div>
   <div id="swatches"></div>
   <button id="go">Başla</button>
+  <div id="status"></div>
 </div>
-
 <div class="wrap">
   <canvas id="c" width="800" height="500"></canvas>
-<div id="side">
-  <div id="board">
-    <h3>Skor Tablosu</h3>
-    <table>
-      <thead><tr><th>#</th><th>İsim</th><th class="num">Vuruş</th><th class="num">Öldürme</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </div>
-  <div id="shop">
-    <h3>Mağaza</h3>
-    <div id="coins"></div>
-    <div id="items"></div>
-    <div id="fx"></div>
+  <div id="side">
+    <div id="board"><h3>Skor Tablosu</h3>
+      <table><thead><tr><th>#</th><th>İsim</th><th class="num">Vuruş</th><th class="num">Öldürme</th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+    <div id="shop"><h3>Mağaza</h3><div id="coins"></div><div id="items"></div><div id="fx"></div></div>
   </div>
 </div>
-</div>
-<p class="help">WASD / ok tuşları: hareket &nbsp;|&nbsp; Space: dash &nbsp;|&nbsp; 1-5 tuşları: mağazadan al</p>
-
-<script>
-const cv = document.getElementById("c");
-const ctx = cv.getContext("2d");
-const W = cv.width, H = cv.height;
-
-// ---- Giriş ekranı: renk seçimi ----
-const COLORS = ["#5865f2", "#ed4245", "#3ba55d", "#fee75c", "#eb459e", "#faa61a", "#00b0f4", "#9b59b6"];
-let chosen = COLORS[0];
-const swBox = document.getElementById("swatches");
-COLORS.forEach(c => {
-  const d = document.createElement("div");
-  d.className = "sw" + (c === chosen ? " sel" : "");
-  d.style.background = c;
-  d.onclick = () => {
-    chosen = c;
-    [...swBox.children].forEach(x => x.classList.remove("sel"));
-    d.classList.add("sel");
-  };
-  swBox.appendChild(d);
-});
-
-// ---- Nesneler: karakterler ve toplar aynı yapıda (daire) ----
-const things = [];
-function make(x, y, r, color, name, isBall) {
-  const t = { x, y, vx: 0, vy: 0, r, m: r * r, baseM: r * r, color, name, isBall,
-              hp: 100, dead: 0, dashCd: 0, hits: 0, kills: 0, lastHit: null,
-              coins: 0, dmgPool: 0, fx: { regen: 0, shield: 0, power: 0 } };
-  things.push(t);
-  return t;
-}
-
-// Toplar
-const ballColors = ["#ed4245", "#fee75c", "#57f287", "#eb459e", "#faa61a"];
-for (let i = 0; i < 12; i++) {
-  make(80 + Math.random() * (W - 160), 80 + Math.random() * (H - 160),
-       14 + Math.random() * 8, ballColors[i % ballColors.length], "", true);
-}
-
-// Test için sahte oyuncular (sonra gerçek kişilerle değişecek)
-const bots = ["Ayşe", "Mehmet", "Zeynep"].map((n, i) =>
-  make(150 + i * 250, 100, 24, COLORS[(i * 2 + 2) % COLORS.length], n, false));
-bots.forEach(b => { b.dx = 0; b.dy = 0; });
-
-// Senin karakterin: Başla'ya basınca oluşur
-let me = null;
-function start() {
-  const name = document.getElementById("nameInput").value.trim().slice(0, 12) || "Ben";
-  me = make(W / 2, H / 2, 24, chosen, name, false);
-  document.getElementById("intro").style.display = "none";
-}
-document.getElementById("go").onclick = start;
-document.getElementById("nameInput").addEventListener("keydown", e => {
-  if (e.key === "Enter") start();
-});
-
-// ---- Klavye ----
-const keys = {};
-addEventListener("keydown", e => {
-  if (!me) return;
-  if (e.key === " ") e.preventDefault();
-  if (e.key.length === 1 && "12345".includes(e.key)) buy(Number(e.key));
-  keys[e.key.toLowerCase()] = true;
-});
-addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
-
-// ---- Fizik ----
-const ACCEL = 0.5, FRICTION = 0.95, BOUNCE = 0.8;
-const DAMAGE = 2;        // çarpışma hasarı çarpanı
-const RESPAWN = 120;     // ölünce kaç karede geri gelsin (60 kare = 1 sn)
-const HIT_MIN = 4;       // bu hasardan küçük çarpışmalar "vuruş" sayılmaz
-const DMG_STEP = 5;      // her kaç hasarda puan verilsin
-const COINS_PER_STEP = 3; // o her adımda kaç puan gelsin (5 hasar = 3 puan)
-const KILL_COINS = 5;    // her öldürmede kazanılan puan
-const REGEN_PER_SEC = 6; // Can Yenileme: saniyede kaç can
-
-// Mağaza (süreler saniye, 60 kare = 1 sn)
-const ITEMS = [
-  { id: 1, name: "Can Yenileme", desc: "7 sn", cost: 10 },
-  { id: 2, name: "Kalkan", desc: "5 sn", cost: 20 },
-  { id: 3, name: "Canı Fulle", desc: "anında", cost: 30 },
-  { id: 4, name: "Büyük Kalkan", desc: "15 sn", cost: 50 },
-  { id: 5, name: "Süper Güç", desc: "10 sn", cost: 100 },
-];
-
-function buy(id) {
-  if (!me || me.dead > 0) return;
-  const it = ITEMS.find(i => i.id === id);
-  if (!it || me.coins < it.cost) return;
-  if ((id === 1 || id === 3) && me.hp >= 100) return;  // can zaten doluysa boşa gitmesin
-  me.coins -= it.cost;
-  if (id === 1) me.fx.regen = 7 * 60;
-  if (id === 2) me.fx.shield = Math.max(me.fx.shield, 5 * 60);
-  if (id === 3) me.hp = 100;
-  if (id === 4) me.fx.shield = Math.max(me.fx.shield, 15 * 60);
-  if (id === 5) me.fx.power = 10 * 60;
-  updateShop();
-}
-
-// Verilen hasar birikir; her DMG_STEP hasarda COINS_PER_STEP puan kazanılır
-function giveDamageCoins(t, dmg) {
-  t.dmgPool += dmg;
-  const steps = Math.floor(t.dmgPool / DMG_STEP);
-  if (steps > 0) {
-    t.coins += steps * COINS_PER_STEP;
-    t.dmgPool -= steps * DMG_STEP;
-  }
-}
-
-// Hasar çarpanı: kalkan hasarı sıfırlar, süper güç vuruşu artırır / alınanı azaltır
-function dmgMul(attacker, defender) {
-  if (defender.fx.shield > 0) return 0;
-  let m = attacker.fx.power > 0 ? 1.5 : 1;
-  if (defender.fx.power > 0) m *= 0.5;
-  return m;
-}
-
-function update() {
-  // Can bitenler ölür, süre dolunca yeniden doğar
-  for (const t of things) {
-    if (t.isBall) continue;
-    if (t.hp <= 0 && t.dead === 0) {
-      t.dead = RESPAWN;
-      if (t.lastHit && t.lastHit !== t) { t.lastHit.kills++; t.lastHit.coins += KILL_COINS; }
-      t.fx.regen = 0; t.fx.shield = 0; t.fx.power = 0;
-      t.lastHit = null;
-    }
-    if (t.dead > 0) {
-      t.dead--;
-      if (t.dead === 0) {
-        t.hp = 100;
-        t.x = 100 + Math.random() * (W - 200);
-        t.y = 100 + Math.random() * (H - 200);
-        t.vx = 0; t.vy = 0;
-      }
-    }
-  }
-
-  // Efekt süreleri: yenilenme, kalkan, süper güç
-  for (const t of things) {
-    if (t.isBall || t.dead > 0) continue;
-    if (t.fx.regen > 0) { t.fx.regen--; t.hp = Math.min(100, t.hp + REGEN_PER_SEC / 60); }
-    if (t.fx.shield > 0) t.fx.shield--;
-    if (t.fx.power > 0) t.fx.power--;
-    t.m = t.baseM * (t.fx.power > 0 ? 3 : 1);   // süper güçte 3 kat ağır, zor itilir
-  }
-
-  // Oyuncu hareketi
-  if (me && me.dead === 0) {
-    const ix = ((keys["d"] || keys["arrowright"]) ? 1 : 0) - ((keys["a"] || keys["arrowleft"]) ? 1 : 0);
-    const iy = ((keys["s"] || keys["arrowdown"]) ? 1 : 0) - ((keys["w"] || keys["arrowup"]) ? 1 : 0);
-    const sp = me.fx.power > 0 ? 1.6 : 1;   // süper güçte daha hızlı
-    me.vx += ix * ACCEL * sp;
-    me.vy += iy * ACCEL * sp;
-
-    // Space: atılma (dash), 1 saniyede bir
-    me.dashCd--;
-    if (keys[" "] && me.dashCd <= 0 && (ix !== 0 || iy !== 0)) {
-      const len = Math.hypot(ix, iy);
-      me.vx += ix / len * 10 * sp;
-      me.vy += iy / len * 10 * sp;
-      me.dashCd = 60;
-    }
-  }
-
-  // Botlar rastgele dolaşsın
-  for (const b of bots) {
-    if (Math.random() < 0.02) {
-      b.dx = Math.random() * 2 - 1;
-      b.dy = Math.random() * 2 - 1;
-    }
-    b.vx += b.dx * ACCEL * 0.6;
-    b.vy += b.dy * ACCEL * 0.6;
-  }
-
-  // Hareket, sürtünme, duvarlar
-  for (const t of things) {
-    if (t.dead > 0) continue;
-    t.x += t.vx; t.y += t.vy;
-    t.vx *= FRICTION; t.vy *= FRICTION;
-    if (t.x < t.r) { t.x = t.r; t.vx = -t.vx * BOUNCE; }
-    if (t.x > W - t.r) { t.x = W - t.r; t.vx = -t.vx * BOUNCE; }
-    if (t.y < t.r) { t.y = t.r; t.vy = -t.vy * BOUNCE; }
-    if (t.y > H - t.r) { t.y = H - t.r; t.vy = -t.vy * BOUNCE; }
-  }
-
-  // Çarpışmalar: her çifti kontrol et
-  for (let i = 0; i < things.length; i++) {
-    for (let j = i + 1; j < things.length; j++) {
-      const a = things[i], b = things[j];
-      if (a.dead > 0 || b.dead > 0) continue;
-      // Süper güçteki oyuncu toplardan etkilenmez (içlerinden geçer)
-      if ((a.isBall && b.fx.power > 0) || (b.isBall && a.fx.power > 0)) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy);
-      const minDist = a.r + b.r;
-      if (dist === 0 || dist >= minDist) continue;
-
-      const nx = dx / dist, ny = dy / dist;      // iki merkez arası yön
-      const overlap = minDist - dist;
-      const total = 1 / a.m + 1 / b.m;
-
-      // İç içe geçmeyi düzelt (hafif olan daha çok kayar)
-      a.x -= nx * overlap * (1 / a.m) / total;
-      a.y -= ny * overlap * (1 / a.m) / total;
-      b.x += nx * overlap * (1 / b.m) / total;
-      b.y += ny * overlap * (1 / b.m) / total;
-
-      // Hasar ve puan: sadece karakterler arasında
-      if (!a.isBall && !b.isBall) {
-        const sa = a.vx * nx + a.vy * ny;       // a'nın b'ye doğru hızı
-        const sb = -(b.vx * nx + b.vy * ny);    // b'nin a'ya doğru hızı
-        const dmgToB = Math.max(0, sa - 2) * DAMAGE * dmgMul(a, b);
-        const dmgToA = Math.max(0, sb - 2) * DAMAGE * dmgMul(b, a);
-        // Puan: gerçekten verilen hasara göre (rakibin kalan canından fazlası sayılmaz)
-        giveDamageCoins(a, Math.min(dmgToB, Math.max(0, b.hp)));
-        giveDamageCoins(b, Math.min(dmgToA, Math.max(0, a.hp)));
-        b.hp -= dmgToB;
-        a.hp -= dmgToA;
-        if (dmgToB > HIT_MIN) { a.hits++; b.lastHit = a; }
-        if (dmgToA > HIT_MIN) { b.hits++; a.lastHit = b; }
-      }
-
-      // İtme: birbirine yaklaşıyorlarsa hızları değiştir
-      const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-      if (vn < 0) {
-        const j2 = -(1 + BOUNCE) * vn / total;
-        a.vx -= j2 * nx / a.m; a.vy -= j2 * ny / a.m;
-        b.vx += j2 * nx / b.m; b.vy += j2 * ny / b.m;
-      }
-    }
-  }
-}
-
-// ---- Skor tablosu (en çok vuran 1.), en fazla 10 kişi ----
-const rowsEl = document.getElementById("rows");
-function updateBoard() {
-  const players = things.filter(t => !t.isBall)
-    .sort((a, b) => b.hits - a.hits || b.kills - a.kills)
-    .slice(0, 10);
-  rowsEl.innerHTML = "";
-  players.forEach((p, i) => {
-    const tr = document.createElement("tr");
-    if (p === me) tr.className = "me";
-    if (i === 0 && p.hits > 0) tr.classList.add("first");
-    if (p.dead > 0) tr.classList.add("dead");
-
-    const tdRank = document.createElement("td");
-    tdRank.textContent = i + 1;
-
-    const tdName = document.createElement("td");
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.style.background = p.color;
-    tdName.appendChild(dot);
-    tdName.appendChild(document.createTextNode(p.name));  // textContent: isim güvenli yazılır
-
-    const tdHits = document.createElement("td");
-    tdHits.className = "num";
-    tdHits.textContent = p.hits;
-
-    const tdKills = document.createElement("td");
-    tdKills.className = "num";
-    tdKills.textContent = p.kills;
-
-    tr.append(tdRank, tdName, tdHits, tdKills);
-    rowsEl.appendChild(tr);
-  });
-}
-
-// ---- Çizim ----
-function draw() {
-  ctx.clearRect(0, 0, W, H);
-  for (const t of things) {
-    if (t.dead > 0) continue;
-    ctx.beginPath();
-    ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-    ctx.fillStyle = t.color;
-    ctx.fill();
-    if (!t.isBall) {
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#fff";
-      ctx.stroke();
-
-      // Efekt halkaları
-      if (t.fx.power > 0) {
-        ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 9, 0, Math.PI * 2);
-        ctx.lineWidth = 4; ctx.strokeStyle = "#faa61a"; ctx.stroke();
-      }
-      if (t.fx.shield > 0) {
-        ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 5, 0, Math.PI * 2);
-        ctx.lineWidth = 3; ctx.strokeStyle = "#00e5ff"; ctx.stroke();
-      }
-      if (t.fx.regen > 0) {
-        ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 13, 0, Math.PI * 2);
-        ctx.lineWidth = 2; ctx.strokeStyle = "#57f287";
-        ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
-      }
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 14px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(t.name, t.x, t.y - t.r - 18);
-
-      // Can barı
-      const bw = 50, bh = 6;
-      const bx = t.x - bw / 2, by = t.y - t.r - 14;
-      const ratio = Math.max(0, t.hp) / 100;
-      ctx.fillStyle = "#000";
-      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = ratio > 0.5 ? "#57f287" : ratio > 0.25 ? "#fee75c" : "#ed4245";
-      ctx.fillRect(bx, by, bw * ratio, bh);
-    }
-  }
-}
-
-// ---- Mağaza paneli ----
-const coinsEl = document.getElementById("coins");
-const fxEl = document.getElementById("fx");
-const btns = {};
-ITEMS.forEach(it => {
-  const b = document.createElement("button");
-  b.textContent = it.id + " · " + it.name + " (" + it.desc + ") — " + it.cost + " puan";
-  b.onclick = () => buy(it.id);
-  btns[it.id] = b;
-  document.getElementById("items").appendChild(b);
-});
-
-function updateShop() {
-  coinsEl.textContent = "Puanın: " + (me ? me.coins : 0);
-  ITEMS.forEach(it => {
-    const heal = (it.id === 1 || it.id === 3) && me && me.hp >= 100;
-    btns[it.id].disabled = !me || me.dead > 0 || me.coins < it.cost || heal;
-  });
-  const parts = [];
-  if (me && me.fx.regen > 0) parts.push("Yenilenme " + Math.ceil(me.fx.regen / 60) + "sn");
-  if (me && me.fx.shield > 0) parts.push("Kalkan " + Math.ceil(me.fx.shield / 60) + "sn");
-  if (me && me.fx.power > 0) parts.push("Süper Güç " + Math.ceil(me.fx.power / 60) + "sn");
-  fxEl.textContent = parts.join(" · ");
-}
-
-let frame = 0;
-function loop() {
-  update();
-  draw();
-  if (frame++ % 10 === 0) { updateBoard(); updateShop(); }
-  requestAnimationFrame(loop);
-}
-loop();
-</script>
+<p class="help">WASD / ok tuşları: hareket &nbsp;|&nbsp; Space: dash &nbsp;|&nbsp; 1-5: mağazadan al</p>
+<script type="module" src="./main.js"></script>
 </body>
 </html>
